@@ -1,0 +1,55 @@
+name: Descomprimir ZIP
+
+# Subí un archivo .zip a la raíz del repositorio (desde la web de GitHub: Add file > Upload files).
+# Este workflow lo descomprime en el repositorio, borra el .zip y hace commit.
+# (También se puede lanzar a mano desde la pestaña Actions.)
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Descomprimir
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(./*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "No hay archivos .zip en la raíz."; exit 0; fi
+          for z in "${zips[@]}"; do
+            echo "Descomprimiendo $z"
+            tmp="$(mktemp -d)"
+            unzip -q -o "$z" -x '__MACOSX/*' '.github/*' -d "$tmp"
+            # Si el zip trae una sola carpeta contenedora, se aplana
+            entries=("$tmp"/* "$tmp"/.[!.]*)
+            existing=()
+            for e in "${entries[@]}"; do [ -e "$e" ] && existing+=("$e"); done
+            if [ ${#existing[@]} -eq 1 ] && [ -d "${existing[0]}" ]; then
+              cp -a "${existing[0]}"/. .
+            else
+              cp -a "$tmp"/. .
+            fi
+            rm -rf "$tmp"
+            rm -f "$z"
+          done
+
+      - name: Commit de los archivos
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Sin cambios."; exit 0; fi
+          git commit -m "Descomprimir ZIP subido"
+          git push
+          
