@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Centro Media</title>
+<style>
+:root{--bg:#0e1116;--panel:#161b22;--line:#252c36;--fg:#e6edf3;--mut:#8b949e;--acc:#2dd4bf}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
+h1{font-size:18px;margin:0;color:var(--acc)}input,select,button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--acc);color:#04201c;border-color:var(--acc)}
+#search{flex:1;min-width:160px}main{display:grid;grid-template-columns:1fr 380px;gap:16px;padding:16px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+#list{display:grid;gap:8px}.row{display:flex;gap:10px;align-items:center;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.row:hover{border-color:var(--acc)}.row.cur{border-color:var(--acc);background:#10282a}.t{flex:1;min-width:0}.t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t small{color:var(--mut)}.fav{border:0;background:none;font-size:18px;padding:0 4px}
+#side{position:sticky;top:70px;align-self:start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+video,audio{width:100%;border-radius:8px;background:#000}.tools{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+#login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:10}
+#login input{font-size:28px;text-align:center;width:160px;letter-spacing:8px}.hide{display:none!important}.mut{color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="login"><h1>Centro Media</h1><div class="mut">Ingresá el PIN que se muestra en la app del celular</div>
+<input id="pin" inputmode="numeric" maxlength="4" autofocus><button id="go">Entrar</button><div id="err" class="mut"></div></div>
+<header><h1>Centro Media</h1><input id="search" placeholder="Buscar…">
+<button data-f="all" class="on">Todo</button><button data-f="video">Videos</button><button data-f="audio">Música</button>
+<button data-f="fav">★ Favoritos</button><select id="pl"></select><button id="newpl">+ Lista</button></header>
+<main><section><div id="list"></div></section>
+<aside id="side"><div id="now" class="mut">Elegí algo para reproducir</div>
+<div id="stage"></div>
+<div class="tools"><button id="prev">⏮</button><button id="next">⏭</button><button id="shuf">Aleatorio</button>
+<button id="rep">Repetir</button><label class="mut">Subtítulos <input id="subf" type="file" accept=".srt,.vtt" style="width:150px;padding:4px"></label>
+<button id="addpl">+ a lista</button></div>
+<div class="mut" id="hint">Algunos formatos (p. ej. MKV) pueden no reproducirse en el navegador.</div></aside></main>
+<script>
+const $=s=>document.querySelector(s);let PIN=sessionStorage.getItem('pin')||'',ALL=[],VIEW=[],filter='all',cur=-1,shuffle=false,repeat=false;
+const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},SV=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let favs=LS('fav',[]),lists=LS('lists',{}),pos=LS('pos',{});
+const api=u=>fetch(u+(u.includes('?')?'&':'?')+'pin='+PIN).then(r=>{if(!r.ok)throw 0;return r.json()});
+const dur=ms=>{if(!ms)return'';const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return(h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+async function login(){PIN=$('#pin').value||PIN;try{await api('/api/check');sessionStorage.setItem('pin',PIN);$('#login').classList.add('hide');load()}catch(e){$('#err').textContent='PIN incorrecto'}}
+$('#go').onclick=login;$('#pin').onkeydown=e=>{if(e.key==='Enter')login()};if(PIN)login();
+async function load(){ALL=await api('/api/list');refreshLists();render()}
+function refreshLists(){const s=$('#pl');s.innerHTML='<option value="">Listas…</option>'+Object.keys(lists).map(n=>`<option>${n}</option>`).join('')}
+function render(){const q=$('#search').value.toLowerCase();const pl=$('#pl').value;
+VIEW=ALL.filter(i=>(filter==='all'||(filter==='video'&&i.video)||(filter==='audio'&&!i.video)||(filter==='fav'&&favs.includes(i.id)))&&
+(!pl||(lists[pl]||[]).includes(i.id))&&(!q||(i.title+' '+i.artist+' '+i.album+' '+i.folder).toLowerCase().includes(q)));
+$('#list').innerHTML=VIEW.map((i,n)=>`<div class="row ${n===cur?'cur':''}" data-n="${n}"><div>${i.video?'🎬':'🎵'}</div><div class="t"><b>${esc(i.title)}</b><small>${esc(i.artist||i.folder||'')} ${dur(i.duration)}</small></div><button class="fav" data-id="${i.id}">${favs.includes(i.id)?'★':'☆'}</button></div>`).join('')}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('#list').onclick=e=>{const f=e.target.closest('.fav');if(f){const id=f.dataset.id;favs=favs.includes(id)?favs.filter(x=>x!==id):[...favs,id];SV('fav',favs);render();return}
+const r=e.target.closest('.row');if(r)play(+r.dataset.n)};
+function play(n){if(n<0||n>=VIEW.length)return;cur=n;const i=VIEW[n];const el=document.createElement(i.video?'video':'audio');el.controls=true;el.autoplay=true;el.src='/media/'+encodeURIComponent(i.id)+'?pin='+PIN;
+$('#stage').innerHTML='';$('#stage').appendChild(el);$('#now').textContent=i.title;
+el.onloadedmetadata=()=>{if(pos[i.id]>3&&pos[i.id]<el.duration-5)el.currentTime=pos[i.id]};
+el.ontimeupdate=()=>{pos[i.id]=el.currentTime;if(Math.random()<.05)SV('pos',pos)};el.onended=()=>{delete pos[i.id];SV('pos',pos);next()};
+render();document.title=i.title}
+function next(){if(!VIEW.length)return;if(repeat)return play(cur);play(shuffle?Math.floor(Math.random()*VIEW.length):(cur+1)%VIEW.length)}
+$('#next').onclick=next;$('#prev').onclick=()=>play((cur-1+VIEW.length)%VIEW.length);
+$('#shuf').onclick=e=>{shuffle=!shuffle;e.target.classList.toggle('on',shuffle)};$('#rep').onclick=e=>{repeat=!repeat;e.target.classList.toggle('on',repeat)};
+$('#search').oninput=render;$('#pl').onchange=render;
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.classList.toggle('on',x===b));render()});
+$('#newpl').onclick=()=>{const n=prompt('Nombre de la lista');if(n&&!lists[n]){lists[n]=[];SV('lists',lists);refreshLists()}};
+$('#addpl').onclick=()=>{const i=VIEW[cur];if(!i)return;const n=$('#pl').value||prompt('¿A qué lista? (existente)');if(n&&lists[n]){if(!lists[n].includes(i.id))lists[n].push(i.id);SV('lists',lists)}else if(n)alert('Esa lista no existe')};
+function srt2vtt(t){return'WEBVTT\n\n'+t.replace(/\r/g,'').replace(/(\d+:\d+:\d+),(\d+)/g,'$1.$2')}
+$('#subf').onchange=async e=>{const f=e.target.files[0],v=$('#stage video');if(!f||!v)return;let t=await f.text();if(!t.startsWith('WEBVTT'))t=srt2vtt(t);
+const u=URL.createObjectURL(new Blob([t],{type:'text/vtt'}));[...v.querySelectorAll('track')].forEach(x=>x.remove());const tr=document.createElement('track');tr.kind='subtitles';tr.label='Subtítulos';tr.srclang='es';tr.src=u;tr.default=true;v.appendChild(tr);tr.track.mode='showing'};
+</script>
+</body></html>
